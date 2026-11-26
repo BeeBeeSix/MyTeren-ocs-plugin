@@ -75,6 +75,8 @@ DWG, and every action is a single Undo step. Interface in English or Czech.
   preselected); the view is redrawn when the native surface changes.
 - **Elevation at point** works on a native surface as well (select it in the
   drawing and run the tool).
+- **Fix:** the Prospector no longer freezes after a drawing is closed and
+  reopened – it asks you to run any Terén command, which reconnects it.
 
 ## What's new in 1.4.1
 

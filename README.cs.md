@@ -148,6 +148,8 @@ texty jsou v kódu druhým argumentem `tr("…", "…")`.
   překreslí i po změně nativního povrchu.
 - **Výška v bodě** pracuje i nad nativním povrchem (vyberte ho ve výkrese
   a spusťte nástroj).
+- **Oprava:** po zavření a znovuotevření výkresu Prospektor nezamrzne –
+  napíše, ať spustíte libovolný příkaz Terénu, a tím se znovu připojí.
 
 ## Verze 1.4.1
 
