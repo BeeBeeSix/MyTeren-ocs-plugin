@@ -28,7 +28,7 @@ impl Okno {
             let r = super::strom::polozka(
                 ui,
                 self.uzel == u,
-                &Ikona::Znak("◆", MODRA),
+                &Ikona::Svg(ik!("ter_povrch_novy")),
                 RichText::new(&p.jmeno),
                 &[super::strom::Vpravo::Pocet(tr("nativní OCS", "native OCS").into())],
                 false,

@@ -379,3 +379,4 @@ pub(crate) mod testy {
         assert!(vytvor(&mut Zaznam(Vec::new(), Vec::new()), &Zadani::default()).is_err());
     }
 }
+
