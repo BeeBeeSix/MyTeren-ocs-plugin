@@ -414,6 +414,8 @@ enum Udalost {
     Prikaz(u64, bool),
     Vyber(u64, Vec<Handle>),
     Otevreno(u64),
+    /// Aktivní karta nemá kanál (zavřená nebo nově otevřená) – čeká se na příkaz Terénu.
+    Odpojeno,
 }
 
 // ── Sdílený stav ──────────────────────────────────────────────────────────────
@@ -505,16 +507,80 @@ impl PluginRequestSender for SdilenyKanal {
 
 /// Zaregistruje kanál výkresu (volá se při každém příkazu pluginu).
 pub fn registruj_kanal(tab: u64, s: Box<dyn PluginRequestSender>) {
-    zamek(&sdilene().kanaly).insert(tab, Arc::from(s));
-    *zamek(&sdilene().aktivni_tab) = Some(tab);
+    let novy = !zamek(&sdilene().kanaly).contains_key(&tab);
+    karty::registruj(&mut zamek(&sdilene().kanaly), &mut zamek(&sdilene().aktivni_tab), tab, Arc::from(s));
     spust_vlakno();
+    // nově připojená karta (např. po znovuotevření výkresu) – Prospektor se obnoví
+    if novy {
+        zmena_vykresu(tab);
+    }
 }
 
+/// Kanál karty výkresu. Kanál je vázaný na kartu: požadavek na jinou než
+/// aktivní kartu Open CAD Studio odloží, dokud se karta neaktivuje, a na
+/// zavřenou kartu neodpoví nikdy – proto žádná náhrada kanálem jiné karty.
 fn kanal(tab: u64) -> Option<PresKanal> {
-    // kanál výkresu se registruje při příkazu pluginu; výkres otevřený až po
-    // načtení pluginu ho ještě nemá – požadavky jdou stejně přes jeden kanál
-    let k = zamek(&sdilene().kanaly);
-    k.get(&tab).or_else(|| k.values().next()).map(|a| PresKanal(Box::new(SdilenyKanal(a.clone()))))
+    zamek(&sdilene().kanaly).get(&tab).map(|a| PresKanal(Box::new(SdilenyKanal(a.clone()))))
+}
+
+/// Karta výkresu se zavřela (`DocumentTabClosed`): její kanál už nikdo neobslouží.
+pub fn karta_zavrena(tab: u64) {
+    karty::zavrena(&mut zamek(&sdilene().kanaly), &mut zamek(&sdilene().aktivni_tab), tab);
+    if let Some(tx) = zamek(&sdilene().tx).as_ref() {
+        let _ = tx.send(Udalost::Odpojeno);
+    }
+}
+
+/// Evidence kanálů podle karet (oddělená kvůli testům).
+mod karty {
+    use std::collections::HashMap;
+
+    pub fn registruj<K>(kanaly: &mut HashMap<u64, K>, aktivni: &mut Option<u64>, tab: u64, k: K) {
+        kanaly.insert(tab, k);
+        *aktivni = Some(tab);
+    }
+
+    /// Otevřený výkres se stává aktivní kartou, i když pro ni kanál ještě není
+    /// (ten přijde s prvním příkazem Terénu v ní).
+    pub fn otevrena<K>(_kanaly: &mut HashMap<u64, K>, aktivni: &mut Option<u64>, tab: u64) {
+        *aktivni = Some(tab);
+    }
+
+    pub fn zavrena<K>(kanaly: &mut HashMap<u64, K>, aktivni: &mut Option<u64>, tab: u64) {
+        kanaly.remove(&tab);
+        if *aktivni == Some(tab) {
+            *aktivni = None;
+        }
+    }
+
+    #[cfg(test)]
+    mod testy {
+        use super::*;
+
+        #[test]
+        fn po_zavreni_a_otevreni_neni_kanal_zavrene_karty() {
+            let (mut k, mut a) = (HashMap::new(), None);
+            registruj(&mut k, &mut a, 1, "kanal 1");
+            zavrena(&mut k, &mut a, 1);
+            assert_eq!(a, None);
+            assert!(k.is_empty());
+            otevrena(&mut k, &mut a, 2);
+            assert_eq!(a, Some(2));
+            assert!(!k.contains_key(&2), "kanál nové karty přijde až s příkazem");
+            registruj(&mut k, &mut a, 2, "kanal 2");
+            assert_eq!(k.get(&2), Some(&"kanal 2"));
+        }
+
+        #[test]
+        fn zavreni_jine_karty_nemeni_aktivni() {
+            let (mut k, mut a) = (HashMap::new(), None);
+            registruj(&mut k, &mut a, 1, "1");
+            registruj(&mut k, &mut a, 2, "2");
+            zavrena(&mut k, &mut a, 1);
+            assert_eq!(a, Some(2));
+            assert_eq!(k.len(), 1);
+        }
+    }
 }
 
 static VYBER_REVIZE: Mutex<Option<(u64, u64)>> = Mutex::new(None);
@@ -601,6 +667,12 @@ pub fn zmena_vykresu(tab: u64) {
 
 /// Výkres byl otevřen – označení „jen pro zobrazení“ se v souboru neukládá.
 pub fn dokument_otevren(tab: u64) {
+    if !zamek(&sdilene().kanaly).contains_key(&tab) {
+        karty::otevrena(&mut zamek(&sdilene().kanaly), &mut zamek(&sdilene().aktivni_tab), tab);
+        if let Some(tx) = zamek(&sdilene().tx).as_ref() {
+            let _ = tx.send(Udalost::Odpojeno);
+        }
+    }
     if let Some(tx) = zamek(&sdilene().tx).as_ref() {
         let _ = tx.send(Udalost::Otevreno(tab));
     }
@@ -698,6 +770,14 @@ fn obnov_uchopy_s(k: &mut PresKanal, doc: &CadDocument, posledni: &mut Option<u6
 
 const KLID: Duration = Duration::from_millis(600);
 
+/// Hlášení, když aktivní výkres ještě nemá kanál pro Prospektor.
+fn bez_kanalu() -> &'static str {
+    tr(
+        "Výkres byl zavřen nebo znovu otevřen – spusťte ve výkrese libovolný příkaz Terénu (např. Prospektor), Prospektor se tím připojí.",
+        "The drawing was closed or reopened – run any Terén command in the drawing (e.g. Prospector) to reconnect the Prospector.",
+    )
+}
+
 type Vysledek = Result<Option<String>, String>;
 
 impl Pracovnik {
@@ -713,6 +793,10 @@ impl Pracovnik {
                     }
                 }
                 Ok(Udalost::Akce(a)) => self.akce(a),
+                Ok(Udalost::Odpojeno) => uprav_stav(|s| {
+                    s.pripojeno = false;
+                    s.zprava = bez_kanalu().into();
+                }),
                 Ok(Udalost::Zmena(tab)) => {
                     self.cekajici.insert(tab, Instant::now());
                 }
@@ -1180,7 +1264,13 @@ impl Pracovnik {
             uprav_stav(|s| s.zprava = tr("Spusťte nejdřív libovolný příkaz Terén ve výkrese.", "First run any Terén command in the drawing.").into());
             return;
         };
-        let Some(mut k) = kanal(tab) else { return };
+        let Some(mut k) = kanal(tab) else {
+            uprav_stav(|s| {
+                s.pracuji = false;
+                s.zprava = bez_kanalu().into();
+            });
+            return;
+        };
         match a {
             Akce::Uchopy(zap) => {
                 let zap = zap.unwrap_or(!crate::uchopy::zapnuto());

@@ -972,6 +972,7 @@ impl BuiltinPlugin for TerenPlugin {
             }
             HostNotification::SelectionChangedV4 { tab_id, handles } => vyber_zmenen(tab_id, handles),
             HostNotification::DocumentOpened { tab_id } => spravce::dokument_otevren(tab_id),
+            HostNotification::DocumentTabClosed { tab_id } => spravce::karta_zavrena(tab_id),
             HostNotification::PanelAction { panel_id, control_id, action, value } if panel_id == panel::ID => {
                 panel::akce(&control_id, &action, value)
             }
