@@ -1,0 +1,381 @@
+//! Nativní povrchy Open CAD Studia (třída `AECC_TIN_SURFACE`) – jen čtení
+//! a tvorba příkazem CREATESURFACE. Úpravy nativního povrchu dělá OCS samo.
+
+use ocs_plugin_api::host::codec::classes::civil::TinSurface;
+use ocs_plugin_api::host::codec::entities::ExtendedEntityData;
+use ocs_plugin_api::host::{CommandRequest, Document as CadDocument, EntityType, Handle};
+use trasy::profil::Troj;
+
+/// Třída nativního povrchu (v kódu; v UI „nativní povrch OCS“).
+pub const TRIDA: &str = "AECC_TIN_SURFACE";
+/// Předpona id nativního povrchu mezi povrchy Terénu (`OCS-<handle hex>`).
+pub const PREDPONA_ID: &str = "OCS-";
+
+/// Souhrn nativního povrchu pro Prospektor a výběr v dialozích.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PovrchOcs {
+    pub handle: Handle,
+    pub jmeno: String,
+    pub hladina: String,
+    /// Body povrchu (bez rohových pomocných vrcholů a smazaných).
+    pub bodu: usize,
+    /// Zobrazené trojúhelníky.
+    pub trojuhelniku: usize,
+    /// Rozsah výšek použitých vrcholů (bez trojúhelníků `None`).
+    pub vysky: Option<(f64, f64)>,
+    /// Rozsah v půdorysu (x0, y0, x1, y1).
+    pub rozsah: Option<[f64; 4]>,
+    /// Součet pro hlídání změn (počty a souřadnice).
+    pub otisk: u64,
+}
+
+impl PovrchOcs {
+    pub fn id(&self) -> String {
+        id_povrchu(self.handle)
+    }
+}
+
+pub fn id_povrchu(h: Handle) -> String {
+    format!("{PREDPONA_ID}{:X}", h.value())
+}
+
+/// Triangulace a název nativního povrchu z entity (jiná entita → `None`).
+fn cti(e: &EntityType) -> Option<(Handle, String, String, Option<TinSurface>)> {
+    let EntityType::Extended(x) = e else { return None };
+    let ExtendedEntityData::Arch(a) = &x.data else { return None };
+    if a.dxf_name != TRIDA {
+        return None;
+    }
+    let tin = a.tin_surface().or_else(|| a.tin_snapshot());
+    let texty = a.decode().strings;
+    // zapisovač: ["", "", texty definic…, název, "", ""]
+    let pred = a.tin_definitions().map(|(d, _)| d.iter().map(|d| d.texts.len()).sum::<usize>());
+    let jmeno = pred
+        .and_then(|n| texty.get(2 + n))
+        .or_else(|| texty.len().checked_sub(3).and_then(|i| texty.get(i)))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("{:X}", e.common().handle.value()));
+    Some((e.common().handle, jmeno, e.common().layer.clone(), tin))
+}
+
+fn souhrn(handle: Handle, jmeno: String, hladina: String, tin: Option<&TinSurface>) -> PovrchOcs {
+    let mut p = PovrchOcs { handle, jmeno, hladina, bodu: 0, trojuhelniku: 0, vysky: None, rozsah: None, otisk: 0 };
+    let Some(t) = tin else { return p };
+    let mut pouzity = vec![false; t.vertices.len()];
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut pridej = |v: u64| h = (h ^ v).wrapping_mul(0x100_0000_01b3);
+    for tr in t.triangles.iter().filter(|t| t.is_visible()) {
+        if tr.vertices.iter().any(|&v| v as usize >= t.vertices.len()) {
+            continue;
+        }
+        p.trojuhelniku += 1;
+        for &v in &tr.vertices {
+            pouzity[v as usize] = true;
+            pridej(v as u64);
+        }
+    }
+    for (i, v) in t.vertices.iter().enumerate() {
+        // 0x40 = rohový pomocný vrchol, bit 0 = smazaný
+        if v.flags & 0x41 == 0 {
+            p.bodu += 1;
+        }
+        if !pouzity[i] {
+            continue;
+        }
+        let q = v.position;
+        pridej(q.x.to_bits() ^ q.y.to_bits().rotate_left(21) ^ q.z.to_bits().rotate_left(42));
+        p.vysky = Some(p.vysky.map_or((q.z, q.z), |(a, b)| (a.min(q.z), b.max(q.z))));
+        p.rozsah = Some(p.rozsah.map_or([q.x, q.y, q.x, q.y], |r| [r[0].min(q.x), r[1].min(q.y), r[2].max(q.x), r[3].max(q.y)]));
+    }
+    pridej(p.trojuhelniku as u64);
+    p.otisk = h;
+    p
+}
+
+/// Nativní povrchy ve výkrese (v pořadí výkresu).
+pub fn povrchy(doc: &CadDocument) -> Vec<PovrchOcs> {
+    doc.model_space_entities().filter_map(cti).map(|(h, j, l, t)| souhrn(h, j, l, t.as_ref())).collect()
+}
+
+/// Je ve výkrese aspoň jeden nativní povrch? (bez dekódování triangulace)
+pub fn handly(doc: &CadDocument) -> Vec<Handle> {
+    doc.model_space_entities()
+        .filter(|e| matches!(e, EntityType::Extended(x) if matches!(&x.data, ExtendedEntityData::Arch(a) if a.dxf_name == TRIDA)))
+        .map(|e| e.common().handle)
+        .collect()
+}
+
+/// Zobrazené trojúhelníky nativního povrchu (souřadnice výkresu).
+pub fn trojuhelniky(doc: &CadDocument, h: Handle) -> Vec<Troj> {
+    let Some(e) = doc.get_entity(h) else { return Vec::new() };
+    let Some((_, _, _, Some(t))) = cti(e) else { return Vec::new() };
+    t.triangles
+        .iter()
+        .filter(|tr| tr.is_visible() && tr.vertices.iter().all(|&v| (v as usize) < t.vertices.len()))
+        .map(|tr| tr.vertices.map(|v| {
+            let p = t.vertices[v as usize].position;
+            [p.x, p.y, p.z]
+        }))
+        .collect()
+}
+
+/// Index pro výšku v bodě XY (interpolace v trojúhelníku).
+pub fn index(doc: &CadDocument, h: Handle) -> Option<trasy::profil::Povrch> {
+    let t = trojuhelniky(doc, h);
+    (!t.is_empty()).then(|| trasy::profil::Povrch::new(t))
+}
+
+/// Výška nativního povrchu v bodě XY (mimo povrch `None`). Pro opakované
+/// dotazy je rychlejší [`index`].
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn vyska(doc: &CadDocument, h: Handle, x: f64, y: f64) -> Option<f64> {
+    index(doc, h)?.vyska(x, y)
+}
+
+/// Nativní povrchy mezi vybranými objekty.
+pub fn z_vyberu(doc: &CadDocument, vyber: &[Handle]) -> Vec<Handle> {
+    handly(doc).into_iter().filter(|h| vyber.contains(h)).collect()
+}
+
+// ── Tvorba příkazem CREATESURFACE ───────────────────────────────────────────
+
+/// Co poslat do CREATESURFACE: body (POINT nebo nativní body), zlomové hrany
+/// (čáry a polylinie) a jedna uzavřená vnější hranice.
+#[derive(Clone, Debug, Default)]
+pub struct Zadani {
+    pub body: Vec<Handle>,
+    pub hrany: Vec<Handle>,
+    pub hranice: Option<Handle>,
+}
+
+/// Zadání z povrchu Terénu: POINT jeho bodů, zapnuté spojnice a první
+/// hranice. Vrací i seznam toho, co se do nativního povrchu nepřenese.
+pub fn zadani_z_povrchu(doc: &CadDocument, z: &crate::povrchy::ZaznamPovrchu) -> (Zadani, Vec<String>) {
+    use crate::lang::tr;
+    use crate::povrchy::DruhPolozky;
+    use teren::trf;
+    let zdroje = crate::povrchy::definice(doc, z);
+    let klice: std::collections::HashSet<(i64, i64)> = zdroje.definice.body.iter().map(|b| crate::cogo::klic(b.x, b.y)).collect();
+    let mut videne = std::collections::HashSet::new();
+    let body: Vec<Handle> = crate::cogo::body(doc)
+        .into_iter()
+        .filter(|b| {
+            let k = crate::cogo::klic(b.bod.x, b.bod.y);
+            klice.contains(&k) && videne.insert(k)
+        })
+        .map(|b| b.handle)
+        .collect();
+    let cara = |h: Handle| matches!(doc.get_entity(h), Some(EntityType::Line(_) | EntityType::LwPolyline(_) | EntityType::Polyline2D(_) | EntityType::Polyline3D(_)));
+    let mut zadani = Zadani { body, ..Default::default() };
+    let mut chybi = Vec::new();
+    let mut hranic = 0;
+    for p in zdroje.polozky.iter().filter(|p| p.zapnuto) {
+        match p.druh {
+            DruhPolozky::Spojnice if cara(p.handle) => zadani.hrany.push(p.handle),
+            DruhPolozky::Hranice if cara(p.handle) => {
+                hranic += 1;
+                zadani.hranice.get_or_insert(p.handle);
+            }
+            DruhPolozky::Dira => chybi.push(tr("díry", "holes").to_string()),
+            DruhPolozky::Objekt(_) => chybi.push(tr("body a čáry z objektů výkresu", "points and lines from drawing objects").to_string()),
+            _ => {}
+        }
+    }
+    if hranic > 1 {
+        chybi.push(trf!("další hranice ({}; OCS bere jen jednu)", "further boundaries ({}; OCS takes only one)", hranic - 1));
+    }
+    if z.max_hrana.is_some() {
+        chybi.push(tr("max. délka hrany", "maximum edge length").into());
+    }
+    if zdroje.upravy.iter().any(|u| u.zapnuto) {
+        chybi.push(tr("úpravy povrchu Terénu", "Terén surface edits").into());
+    }
+    let pocet = zdroje.definice.body.len();
+    if zadani.body.len() < pocet {
+        chybi.push(trf!("{} bodů mimo body Terénu nebo na stejné poloze", "{} points that are not Terén points or share a position", pocet - zadani.body.len()));
+    }
+    chybi.dedup();
+    (zadani, chybi)
+}
+
+/// Zadání ze všech nativních bodů OCS (`AECC_COGO_POINT`).
+pub fn zadani_z_bodu_ocs(doc: &CadDocument) -> Zadani {
+    Zadani { body: crate::cogo::handly_bodu_ocs(doc), ..Default::default() }
+}
+
+/// Příkazy přes výkres pluginu (hostitel nebo kanál okna Prospektoru).
+pub struct PresVykres<'a>(pub &'a mut dyn crate::vykres::Vykres);
+
+impl Prikazy for PresVykres<'_> {
+    fn krok(&mut self, r: CommandRequest) -> Result<ocs_plugin_api::host::CommandOutcome, String> {
+        self.0.spust_prikaz(r)
+    }
+    fn vyber(&mut self, h: &[Handle]) -> Result<(), String> {
+        self.0.vyber(h.to_vec());
+        Ok(())
+    }
+}
+
+/// Vytvoří nativní povrch a vypíše výsledek do příkazového řádku.
+pub fn vytvor_a_vypis(v: &mut dyn crate::vykres::Vykres, z: &Zadani, chybi: &[String]) -> Result<String, String> {
+    use teren::trf;
+    let r = vytvor(&mut PresVykres(v), z)?;
+    let mut t = trf!(
+        "nativní povrch OCS vytvořen z {} bodů, {} spojnic{}",
+        "native OCS surface created from {} points, {} breaklines{}",
+        z.body.len(),
+        z.hrany.len(),
+        if z.hranice.is_some() { crate::lang::tr(" a hranice", " and a boundary") } else { "" }
+    );
+    if !r.trim().is_empty() {
+        t = format!("{t} ({})", r.trim());
+    }
+    if !chybi.is_empty() {
+        t = trf!("{} – nepřeneseno: {}", "{} – not transferred: {}", t, chybi.join(", "));
+    }
+    v.info(&trf!("Terén: {}", "Terén: {}", t));
+    v.vyber(Vec::new());
+    Ok(t)
+}
+
+/// Jeden krok příkazu OCS (`run_command`) a výběr – přes hostitele nebo kanál okna.
+pub trait Prikazy {
+    fn krok(&mut self, r: CommandRequest) -> Result<ocs_plugin_api::host::CommandOutcome, String>;
+    fn vyber(&mut self, h: &[Handle]) -> Result<(), String>;
+}
+
+/// Spustí CREATESURFACE se zadáním. Vrací název nového povrchu, pokud ho
+/// OCS ohlásí (jinak prázdný).
+pub fn vytvor(p: &mut dyn Prikazy, z: &Zadani) -> Result<String, String> {
+    use crate::lang::tr;
+    use teren::trf;
+    if z.body.len() < 3 {
+        return Err(trf!("na nativní povrch OCS jsou potřeba aspoň 3 body (vybráno {})", "a native OCS surface needs at least 3 points ({} selected)", z.body.len()));
+    }
+    p.vyber(&z.body).map_err(|e| trf!("body nejde vybrat ({})", "the points cannot be selected ({})", e))?;
+    let mut k = p.krok(CommandRequest::Start { name: "CREATESURFACE".into() })?;
+    let ceka_vyber = |k: &ocs_plugin_api::host::CommandOutcome| k.status == "waiting_input" && k.accepts.iter().any(|a| a == "selection");
+    if ceka_vyber(&k) {
+        k = p.krok(CommandRequest::Selection)?;
+    }
+    // zlomové hrany, pak hranice: výběr, nebo Enter (žádné)
+    for objekty in [z.hrany.clone(), z.hranice.into_iter().collect::<Vec<_>>()] {
+        if k.status != "waiting_input" {
+            break;
+        }
+        k = if !objekty.is_empty() && ceka_vyber(&k) && p.vyber(&objekty).is_ok() {
+            p.krok(CommandRequest::Selection)?
+        } else {
+            p.krok(CommandRequest::Enter)?
+        };
+    }
+    // případné další potvrzení
+    for _ in 0..2 {
+        if k.status == "waiting_input" && k.blocked_by.as_deref() == Some("command") {
+            k = p.krok(CommandRequest::Enter)?;
+        }
+    }
+    if k.status == "completed" && k.error.is_none() {
+        return Ok(k.prompt);
+    }
+    if k.status != "completed" {
+        let _ = p.krok(CommandRequest::Cancel);
+    }
+    Err(trf!("CREATESURFACE neskončil ({})", "CREATESURFACE did not finish ({})", k.error.unwrap_or(if k.prompt.is_empty() { tr("bez hlášení", "no message").into() } else { k.prompt })))
+}
+
+#[cfg(test)]
+pub(crate) mod testy {
+    use super::*;
+    use ocs_plugin_api::host::codec::classes::civil;
+    use ocs_plugin_api::host::codec::types::{DxfVersion, Vector3};
+
+    /// Výkres s nativním povrchem z civil writeru (rovina z = 100 + x/10 + y/20).
+    pub(crate) fn vykres_s_povrchem() -> (CadDocument, Handle) {
+        let mut doc = CadDocument::new();
+        doc.version = DxfVersion::AC1032;
+        let body: Vec<Vector3> = [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0), (40.0, 30.0), (70.0, 50.0)]
+            .iter()
+            .map(|&(x, y)| Vector3::new(x, y, 100.0 + x / 10.0 + y / 20.0))
+            .collect();
+        let h = civil::add_tin_surface(&mut doc, "Stávající terén", &body, None).expect("povrch");
+        (doc, h)
+    }
+
+    #[test]
+    fn cte_nativni_povrch() {
+        let (doc, h) = vykres_s_povrchem();
+        let p = povrchy(&doc);
+        assert_eq!(p.len(), 1);
+        let p = &p[0];
+        assert_eq!(p.handle, h);
+        assert_eq!(p.jmeno, "Stávající terén");
+        assert_eq!(p.bodu, 6);
+        // 6 bodů, konvexní obal 4 → 2·6 − 2 − 4 = 6 trojúhelníků
+        assert_eq!(p.trojuhelniku, 6);
+        let (zmin, zmax) = p.vysky.unwrap();
+        assert!((zmin - 100.0).abs() < 1e-9 && (zmax - 114.0).abs() < 1e-9, "{zmin} {zmax}");
+        assert_eq!(p.id(), format!("OCS-{:X}", h.value()));
+        assert_eq!(trojuhelniky(&doc, h).len(), 6);
+    }
+
+    #[test]
+    fn vyska_v_bode_nativniho_povrchu() {
+        let (doc, h) = vykres_s_povrchem();
+        let z = vyska(&doc, h, 55.0, 25.0).unwrap();
+        assert!((z - (100.0 + 5.5 + 1.25)).abs() < 1e-9, "{z}");
+        assert!(vyska(&doc, h, 150.0, 25.0).is_none());
+    }
+
+    /// Snímek výkresu jde do pluginu přes bincode – povrch ho musí přežít.
+    #[test]
+    fn povrch_projde_prenosem_snimku() {
+        let (doc, _) = vykres_s_povrchem();
+        let b = bincode::serialize(&doc).unwrap();
+        let zpet: CadDocument = bincode::deserialize(&b).unwrap();
+        assert_eq!(povrchy(&zpet), povrchy(&doc));
+    }
+
+    /// Uložení do DWG a opětovné načtení.
+    #[test]
+    fn povrch_projde_ulozenim_dwg() {
+        use ocs_plugin_api::host::acadrust::{DwgReader, DwgWriter};
+        let (doc, _) = vykres_s_povrchem();
+        let cesta = std::env::temp_dir().join(format!("teren_povrch_ocs_{}.dwg", std::process::id()));
+        DwgWriter::write_to_file(&cesta, &doc).expect("zápis DWG");
+        let zpet = DwgReader::from_file(&cesta).and_then(|mut r| r.read()).expect("čtení DWG");
+        let _ = std::fs::remove_file(&cesta);
+        let p = povrchy(&zpet);
+        assert_eq!(p.len(), 1);
+        assert_eq!((p[0].jmeno.as_str(), p[0].bodu, p[0].trojuhelniku), ("Stávající terén", 6, 6));
+    }
+
+    struct Zaznam(Vec<String>, Vec<ocs_plugin_api::host::CommandOutcome>);
+    impl Prikazy for Zaznam {
+        fn krok(&mut self, r: CommandRequest) -> Result<ocs_plugin_api::host::CommandOutcome, String> {
+            self.0.push(format!("{r:?}"));
+            Ok(if self.1.is_empty() { Default::default() } else { self.1.remove(0) })
+        }
+        fn vyber(&mut self, h: &[Handle]) -> Result<(), String> {
+            self.0.push(format!("vyber {}", h.len()));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn createsurface_krok_za_krokem() {
+        let ceka = |sel: bool| ocs_plugin_api::host::CommandOutcome {
+            status: "waiting_input".into(),
+            accepts: if sel { vec!["selection".into()] } else { Vec::new() },
+            blocked_by: Some("command".into()),
+            ..Default::default()
+        };
+        let hotovo = ocs_plugin_api::host::CommandOutcome { status: "completed".into(), prompt: "Surface 1 created".into(), ..Default::default() };
+        let mut z = Zaznam(Vec::new(), vec![ceka(true), ceka(true), ceka(true), hotovo]);
+        let zadani = Zadani { body: vec![Handle::new(1), Handle::new(2), Handle::new(3)], hrany: vec![Handle::new(9)], hranice: None };
+        assert_eq!(vytvor(&mut z, &zadani).unwrap(), "Surface 1 created");
+        assert_eq!(z.0, ["vyber 3", "Start { name: \"CREATESURFACE\" }", "Selection", "vyber 1", "Selection", "Enter"]);
+        assert!(vytvor(&mut Zaznam(Vec::new(), Vec::new()), &Zadani::default()).is_err());
+    }
+}

@@ -114,6 +114,10 @@ pub trait Vykres {
     fn transakce(&mut self, popis: &str, e: Vec<EntityType>) -> Result<(), String>;
     /// Objekt jen pro zobrazení: nejde vybrat kliknutím ani upravit (API v9).
     fn jen_zobrazeni(&mut self, h: Handle, ano: bool) -> bool;
+    /// Jeden krok příkazu Open CAD Studia (`run_command`, API v7).
+    fn spust_prikaz(&mut self, _r: ocs_plugin_api::host::CommandRequest) -> Result<ocs_plugin_api::host::CommandOutcome, String> {
+        Err(tr("spouštění příkazů tady nejde", "running commands is not possible here").into())
+    }
 }
 
 /// Nejvíc objektů, které se při přepisu bloku na místě smí mazat nebo
@@ -264,6 +268,9 @@ impl Vykres for PresHost<'_> {
         }
         self.0.update_entities_transaction(popis, e)
     }
+    fn spust_prikaz(&mut self, r: ocs_plugin_api::host::CommandRequest) -> Result<ocs_plugin_api::host::CommandOutcome, String> {
+        self.0.run_command(r)
+    }
     fn jen_zobrazeni(&mut self, h: Handle, ano: bool) -> bool {
         self.0.set_reference_only(h, ano).is_ok()
     }
@@ -326,6 +333,9 @@ impl Vykres for PresHostPrimo<'_> {
     }
     fn transakce(&mut self, popis: &str, e: Vec<EntityType>) -> Result<(), String> {
         PresHost(&mut *self.0).transakce(popis, e)
+    }
+    fn spust_prikaz(&mut self, r: ocs_plugin_api::host::CommandRequest) -> Result<ocs_plugin_api::host::CommandOutcome, String> {
+        self.0.run_command(r)
     }
     fn jen_zobrazeni(&mut self, h: Handle, ano: bool) -> bool {
         self.0.set_reference_only(h, ano).is_ok()
@@ -549,6 +559,12 @@ impl Vykres for PresKanal {
             PluginResponse::EntityTransactionResult(r) => r,
             PluginResponse::Ok => Ok(()),
             o => Err(format!("neočekávaná odpověď {o:?}")), // i18n:ne
+        }
+    }
+    fn spust_prikaz(&mut self, r: ocs_plugin_api::host::CommandRequest) -> Result<ocs_plugin_api::host::CommandOutcome, String> {
+        match self.pozadavek(PluginRequest::RunCommand { request: r })? {
+            PluginResponse::CommandResult(v) => v,
+            o => Err(format!("{o:?}")),
         }
     }
     fn jen_zobrazeni(&mut self, h: Handle, ano: bool) -> bool {

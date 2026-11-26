@@ -980,9 +980,12 @@ fn pohled_cmd(host: &mut dyn HostApi) {
     }
     let povrchy = povrchy::povrchy(&doc);
     if povrchy.is_empty() {
-        return v.chyba(tr("Trasy: ve výkrese není žádný povrch Terénu – profil není z čeho spočítat.", "Alignments: there is no Terén surface in the drawing – nothing to compute the profile from."));
+        return v.chyba(tr("Trasy: ve výkrese není žádný povrch Terénu ani nativní povrch OCS – profil není z čeho spočítat.", "Alignments: there is no Terén surface or native OCS surface in the drawing – nothing to compute the profile from."));
     }
-    let vybrana = objekt::z_vyberu(&doc, &v.vybrane()).into_iter().next().map(|t| t.def.id).or_else(editor::aktivni);
+    let vyber = v.vybrane();
+    let vybrana = objekt::z_vyberu(&doc, &vyber).into_iter().next().map(|t| t.def.id).or_else(editor::aktivni);
+    // vybraný povrch ve výkrese (blok Terénu nebo nativní povrch OCS) je předvolený
+    let i_povrchu = povrchy.iter().position(|p| vyber.contains(&p.insert)).unwrap_or(0);
     let i_trasy = vybrana.and_then(|id| trasy.iter().position(|t| t.def.id == id)).unwrap_or(0);
     *VOLBY_POHLEDU.lock().unwrap_or_else(|e| e.into_inner()) =
         Some((trasy.iter().map(|t| t.def.id.clone()).collect(), povrchy.iter().map(|p| p.id.clone()).collect()));
@@ -1005,9 +1008,9 @@ fn pohled_cmd(host: &mut dyn HostApi) {
         })
         .with_control(DialogControl::Choice {
             id: "povrch".into(),
-            label: tr("Povrch (Terén)", "Surface (Terén)").into(),
+            label: tr("Povrch (Terén nebo nativní OCS)", "Surface (Terén or native OCS)").into(),
             options: povrchy.iter().map(|p| p.jmeno.clone()).collect(),
-            default_index: 0,
+            default_index: i_povrchu,
         })
         .with_control(DialogControl::Number {
             id: "meritko".into(),

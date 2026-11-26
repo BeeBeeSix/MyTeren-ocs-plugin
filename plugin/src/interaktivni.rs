@@ -409,8 +409,31 @@ impl InteractiveCommand for EditacePovrchu {
 
 // ── Výška v bodě ─────────────────────────────────────────────────────────────
 
+/// Odkud bere výšku příkaz Výška v bodě.
+pub enum ZdrojVysky {
+    /// Povrch Terénu.
+    Teren(Povrch),
+    /// Nativní povrch OCS (trojúhelníky z `AECC_TIN_SURFACE`) a velikost značky.
+    Ocs(trasy::profil::Povrch, f64),
+}
+
+impl ZdrojVysky {
+    pub fn vyska(&self, x: f64, y: f64) -> Option<f64> {
+        match self {
+            ZdrojVysky::Teren(p) => p.vyska(x, y),
+            ZdrojVysky::Ocs(p, _) => p.vyska(x, y),
+        }
+    }
+    fn znacka(&self) -> f64 {
+        match self {
+            ZdrojVysky::Teren(p) => velikost_znacky(p),
+            ZdrojVysky::Ocs(_, z) => *z,
+        }
+    }
+}
+
 pub struct VyskaVBode {
-    pub povrch: Povrch,
+    pub povrch: ZdrojVysky,
     pub hladina: String,
     pub vyska_textu: f64,
     pub zprava: String,
@@ -440,7 +463,7 @@ impl InteractiveCommand for VyskaVBode {
     }
     fn on_cursor_move(&mut self, pt: [f64; 3]) -> Vec<PreviewWire> {
         match self.povrch.vyska(pt[0], pt[1]) {
-            Some(z) => krizek(pt[0], pt[1], z, velikost_znacky(&self.povrch), ZELENA),
+            Some(z) => krizek(pt[0], pt[1], z, self.povrch.znacka(), ZELENA),
             None => Vec::new(),
         }
     }

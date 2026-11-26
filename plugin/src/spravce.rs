@@ -155,6 +155,10 @@ pub struct StavSpravce {
     pub site3d: Arc<Vec<Sit3D>>,
     /// Podklady pohledu profilu pro náhled v editoru vzhledu.
     pub podklady: Option<Arc<PodkladyEditoru>>,
+    /// Nativní povrchy OCS (`AECC_TIN_SURFACE`) – jen čtení.
+    pub povrchy_ocs: Vec<crate::povrch_ocs::PovrchOcs>,
+    /// Nativní body OCS (`AECC_COGO_POINT`) – jen čtení.
+    pub body_ocs: Vec<cogo::BodOcs>,
     /// Zvyšuje se při každé změně – okno podle toho překresluje.
     pub verze: u64,
 }
@@ -347,6 +351,11 @@ pub enum Akce {
     SkupinaVyberVykresu(String, bool),
     PovrchZeSkupiny(String, Option<String>, bool),
     NovyPovrch(NovyPovrch),
+    /// Nativní povrch OCS příkazem CREATESURFACE: z povrchu Terénu (id),
+    /// nebo (`None`) ze všech nativních bodů OCS.
+    NativniPovrch(Option<String>),
+    /// Vybere objekty a spustí příkaz Open CAD Studia (úpravy nativních objektů).
+    PrikazOcs(Vec<Handle>, String),
     /// Export povrchu do souboru: (id, cesta, LandXML = true / DXF 3D plochy = false).
     ExportPovrchu(String, String, bool),
     Export(String, String, String, Oddelovac, bool),
@@ -386,6 +395,8 @@ pub struct NovyPovrch {
     pub styl: String,
     pub interval: (f64, f64),
     pub auto: bool,
+    /// Vytvořit nativní povrch OCS (CREATESURFACE) místo povrchu Terénu.
+    pub nativni: bool,
 }
 
 /// Na co odložená akce čeká.
@@ -1126,7 +1137,11 @@ impl Pracovnik {
                 (b.handle, (st.id, puvod))
             })
             .collect();
+        let povrchy_ocs = crate::povrch_ocs::povrchy(doc);
+        let body_ocs = cogo::body_ocs(doc);
         uprav_stav(|s| {
+            s.povrchy_ocs = povrchy_ocs;
+            s.body_ocs = body_ocs;
             s.styl_bodu = styl_bodu;
             s.povrchy = p.povrchy;
             s.trasy = trasy;
@@ -1208,7 +1223,9 @@ impl Pracovnik {
 
     fn akce_hlavni(&mut self, mut k: PresKanal, a: Akce) {
         uprav_stav(|s| s.pracuji = true);
-        let drzet = !matches!(a, Akce::Obnovit | Akce::Nacti3D(_) | Akce::PodkladyPohledu(_) | Akce::Ukazat(..) | Akce::UkazatBody(_) | Akce::VyberZVykresu | Akce::BodyZVykresu(..));
+        // příkaz OCS (CREATESURFACE…) si krok Zpět otevírá sám
+        let prikaz_ocs = matches!(&a, Akce::NativniPovrch(_) | Akce::PrikazOcs(..)) || matches!(&a, Akce::NovyPovrch(n) if n.nativni);
+        let drzet = !prikaz_ocs && !matches!(a, Akce::Obnovit | Akce::Nacti3D(_) | Akce::PodkladyPohledu(_) | Akce::Ukazat(..) | Akce::UkazatBody(_) | Akce::VyberZVykresu | Akce::BodyZVykresu(..));
         let (body, povrchy_id) = {
             let st = zamek(&sdilene().stav);
             (st.vyber_body.clone(), st.vyber_povrchy.clone())
@@ -1967,6 +1984,36 @@ impl Pracovnik {
                 let co = if landxml { "LandXML" } else { tr("DXF s 3D plochami", "DXF with 3D faces") };
                 k.info(&trf!("Terén: „{}“ – {} trojúhelníků uloženo do {} ({})", "Terén: \"{}\" – {} triangles saved to {} ({})", z.jmeno, p.trojuhelniky.len(), cesta, co));
                 Ok(Some(trf!("Uloženo {} trojúhelníků do {}", "Saved {} triangles to {}", p.trojuhelniky.len(), cesta)))
+            }
+            Akce::NativniPovrch(id) => {
+                let (zadani, chybi) = match id {
+                    Some(id) => {
+                        let (z, doc) = Self::zaznam(k, &id)?;
+                        crate::povrch_ocs::zadani_z_povrchu(&doc, &z)
+                    }
+                    None => (crate::povrch_ocs::zadani_z_bodu_ocs(&k.dokument()?), Vec::new()),
+                };
+                crate::povrch_ocs::vytvor_a_vypis(k, &zadani, &chybi).map(Some)
+            }
+            Akce::PrikazOcs(handly, prikaz) => {
+                k.vyber(handly);
+                if !k.prikaz(&prikaz) {
+                    return Err(trf!("příkaz {} nejde spustit", "command {} cannot be started", prikaz));
+                }
+                Ok(Some(trf!("Spuštěn příkaz {} – pokračujte v příkazovém řádku Open CAD Studia", "Command {} started – continue on the Open CAD Studio command line", prikaz)))
+            }
+            Akce::NovyPovrch(n) if n.nativni => {
+                // body ze skupin a vyloučené kódy podle průvodce; povrch Terénu se neukládá
+                let doc = k.dokument()?;
+                let mut z = ZaznamPovrchu::novy("NATIVNI".into(), n.jmeno.clone(), false);
+                z.skupiny = n.skupiny.iter().map(|s| SkupinaVPovrchu { id: s.clone(), zapnuto: true }).collect();
+                z.vyloucene_kody = n.vyloucene_kody;
+                let (zadani, mut chybi) = crate::povrch_ocs::zadani_z_povrchu(&doc, &z);
+                if n.max_hrana.is_some() {
+                    chybi.push(tr("max. délka hrany", "maximum edge length").into());
+                }
+                chybi.push(trf!("jméno „{}“ (OCS dá své)", "name \"{}\" (OCS gives its own)", n.jmeno));
+                crate::povrch_ocs::vytvor_a_vypis(k, &zadani, &chybi).map(Some)
             }
             Akce::NovyPovrch(n) => {
                 let doc = k.dokument()?;

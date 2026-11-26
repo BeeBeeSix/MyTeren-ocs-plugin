@@ -57,7 +57,11 @@ pub fn otisk_s(doc: &CadDocument, def: &DefinicePohledu, nova: Option<&objekt::O
         let h = niv.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
         format!("{:X}@{:.3},{:.3},{:.6}#{:X}", t.insert.value(), t.vlozeni[0], t.vlozeni[1], t.otoceni, h)
     });
-    let p = p.map_or("-".to_string(), |p| format!("{:X}@{:.3},{:.3}", p.insert.value(), p.vlozeni[0], p.vlozeni[1]));
+    let p = p.map_or("-".to_string(), |p| match p.ocs {
+        // nativní povrch OCS mění triangulaci na místě (handle zůstává)
+        Some(o) => format!("{:X}#{o:X}", p.insert.value()),
+        None => format!("{:X}@{:.3},{:.3}", p.insert.value(), p.vlozeni[0], p.vlozeni[1]),
+    });
     // styl profilu: jeho změna překreslí všechny pohledy, které ho používají
     let s = crate::styly::styly_profilu(doc).into_iter().find(|s| s.id == def.styl).map_or("-".to_string(), |s| s.otisk());
     // další povrchy, ze kterých pásy čtou (upravený terén…) – jen když nějaké jsou,
@@ -72,7 +76,10 @@ pub fn otisk_s(doc: &CadDocument, def: &DefinicePohledu, nova: Option<&objekt::O
                 _ => None,
             };
             if let Some(x) = id.and_then(|id| vse.iter().find(|p| p.id == id)) {
-                let o = format!("{:X}", x.insert.value());
+                let o = match x.ocs {
+                    Some(o) => format!("{:X}#{o:X}", x.insert.value()),
+                    None => format!("{:X}", x.insert.value()),
+                };
                 if !dalsi.contains(&o) {
                     dalsi.push(o);
                 }

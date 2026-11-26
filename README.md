@@ -56,6 +56,26 @@ DWG, and every action is a single Undo step. Interface in English or Czech.
 </tr>
 </table>
 
+## What's new in 1.5.0
+
+- **Native OCS surface.** New surfaces are now created as native Open CAD
+  Studio surfaces (CREATESURFACE) – the default in the *New surface* wizard;
+  the Terén surface stays as a fallback. The Terén surface card and the
+  ribbon offer *Native OCS surface from Terén surface* (points, breaklines
+  and the first boundary), the ribbon also *Native OCS surface from OCS
+  points*. OCS controls the native surface's name, style and contours;
+  holes, the maximum edge length and Terén edits are not transferred (Terén
+  lists them).
+- **The Prospector shows native OCS objects** (read only): surfaces under
+  *Surfaces* (points, triangles, elevation range, show in drawing) and
+  *Native OCS points* (number, Y, X, Z, description, point groups; click =
+  show).
+- **Profiles from a native surface**: the *New longitudinal profile* dialog
+  lists native surfaces too (the surface selected in the drawing is
+  preselected); the view is redrawn when the native surface changes.
+- **Elevation at point** works on a native surface as well (select it in the
+  drawing and run the tool).
+
 ## What's new in 1.4.1
 
 - **One localization system**: every text has its Czech and English form
@@ -263,7 +283,7 @@ Manager offers the right one.
 
 | Open CAD Studio | Terén |
 |---|---|
-| 2026.47 | 1.4.0 – 1.4.1 |
+| 2026.47 | 1.4.0 – 1.5.0 |
 | 2026.46 | 1.1.0 – 1.3.1 |
 | 2026.45 | 1.0.2 – 1.0.9 |
 | 2026.44 | 1.0.0 – 1.0.1 |

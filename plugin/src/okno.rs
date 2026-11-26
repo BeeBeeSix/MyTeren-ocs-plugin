@@ -31,6 +31,7 @@ mod import_nahled;
 pub use import_nahled::ukazka as ukazka_importu;
 mod karta;
 mod napoveda;
+mod nativni;
 mod pruvodce;
 mod pohled3d;
 mod strom;
@@ -296,6 +297,10 @@ enum Uzel {
     Trasy,
     Trasa(String),
     Pohled(String),
+    /// Nativní povrch OCS (handle).
+    PovrchOcs(u64),
+    /// Nativní body OCS.
+    BodyOcs,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -1342,6 +1347,10 @@ impl Okno {
                 self.karta_povrchu(ui, stav, &p);
             }
             Uzel::Kontrola => kontrola(ui, stav),
+            Uzel::PovrchOcs(h) => {
+                egui::ScrollArea::vertical().id_salt("povrch_ocs_s").auto_shrink([false, false]).show(ui, |ui| self.detail_povrchu_ocs(ui, stav, h));
+            }
+            Uzel::BodyOcs => self.detail_bodu_ocs(ui, stav),
             Uzel::Nastaveni => {
                 egui::ScrollArea::vertical().id_salt("nast_s").auto_shrink([false, false]).show(ui, |ui| self.detail_nastaveni(ui, stav));
             }

@@ -222,6 +222,14 @@ impl Okno {
             }
         });
 
+        if !stav.body_ocs.is_empty() {
+            let r = list(ui, self.uzel == Uzel::BodyOcs, &Ikona::Svg(ik!("ter_seznam")), RichText::new(tr("Nativní body OCS", "Native OCS points")), &[Vpravo::Pocet(cislo(stav.body_ocs.len()))], false)
+                .on_hover_text(tr("Body Open CAD Studia (karta Civil) – jen čtení", "Open CAD Studio points (Civil tab) – read only"));
+            if r.clicked() {
+                self.vyber_uzel(Uzel::BodyOcs);
+            }
+        }
+
         CollapsingState::load_with_default_open(ui.ctx(), egui::Id::new("u_skupiny"), true)
             .show_header(ui, |ui| {
                 let r = polozka(
@@ -265,7 +273,7 @@ impl Okno {
                     self.uzel == Uzel::Povrchy,
                     &Ikona::Svg(ik!("ter_povrch_novy")),
                     RichText::new(tr("Povrchy", "Surfaces")),
-                    &[Vpravo::Pocet(stav.povrchy.len().to_string())],
+                    &[Vpravo::Pocet((stav.povrchy.len() + stav.povrchy_ocs.len()).to_string())],
                     false,
                 );
                 if r.clicked() {
@@ -286,18 +294,26 @@ impl Okno {
                         spravce::posli(Akce::NovyPovrchPas("Navrh".into(), tr("Návrh", "Design").into(), false));
                     }
                     ui.separator();
+                    if ui
+                        .add_enabled(!stav.body_ocs.is_empty(), egui::Button::new(tr("Nativní povrch OCS z bodů OCS", "Native OCS surface from OCS points")))
+                        .on_hover_text(tr("CREATESURFACE ze všech nativních bodů OCS", "CREATESURFACE from all native OCS points"))
+                        .clicked()
+                    {
+                        spravce::posli(Akce::NativniPovrch(None));
+                    }
                     if ui.add_enabled(!stav.povrchy.is_empty(), egui::Button::new(tr("Přepočítat všechny", "Recalculate all"))).clicked() {
                         spravce::posli(Akce::Prepocitat(stav.povrchy.iter().map(|p| p.id.clone()).collect()));
                     }
                 });
             })
             .body(|ui| {
-                if povrchy.is_empty() {
+                if povrchy.is_empty() && stav.povrchy_ocs.is_empty() {
                     ui.label(RichText::new(if stav.pripojeno { tr("zatím žádný povrch", "no surface yet") } else { tr("načítám…", "loading…") }).color(SEDA).small());
                 }
                 for p in &povrchy {
                     self.uzel_povrchu(ui, stav, p);
                 }
+                self.strom_povrchu_ocs(ui, stav);
             });
 
         self.strom_tras(ui, stav);

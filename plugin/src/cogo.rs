@@ -1654,10 +1654,43 @@ pub struct BodOcs {
     pub z: f64,
     pub popis: String,
     pub jmeno: String,
+    /// Entita bodu v modelu (pro výběr a přiblížení).
+    pub handle: Option<Handle>,
+    /// Skupiny bodů OCS, ve kterých bod je (jména).
+    pub skupiny: Vec<String>,
+}
+
+/// Skupiny nativních bodů OCS (`AECC_POINT_PG`): jméno a čísla bodů.
+pub fn skupiny_ocs(doc: &CadDocument) -> Vec<(String, Vec<u32>)> {
+    use ocs_plugin_api::host::codec::objects::ObjectType;
+    doc.objects
+        .values()
+        .filter_map(|o| match o {
+            ObjectType::Arch(a) if a.dxf_name == "AECC_POINT_PG" => {
+                let jmeno = a.decode().strings.first().cloned().unwrap_or_default();
+                Some((jmeno, a.point_group_numbers()))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// Nativní body Open CAD Studia ve výkrese.
 pub fn body_ocs(doc: &CadDocument) -> Vec<BodOcs> {
+    use ocs_plugin_api::host::codec::entities::ExtendedEntityData;
+    let mut entity = std::collections::HashMap::new();
+    for e in doc.model_space_entities() {
+        if let EntityType::Extended(x) = e {
+            if let ExtendedEntityData::Arch(a) = &x.data {
+                if a.dxf_name == TRIDA_BODU_OCS {
+                    if let Some(n) = a.cogo_point_number() {
+                        entity.insert(n, e.common().handle);
+                    }
+                }
+            }
+        }
+    }
+    let skupiny = skupiny_ocs(doc);
     ocs_plugin_api::host::codec::classes::civil::cogo_points(doc)
         .into_iter()
         .filter(|b| b.position.x.is_finite() && b.position.y.is_finite() && b.position.z.is_finite())
@@ -1668,6 +1701,9 @@ pub fn body_ocs(doc: &CadDocument) -> Vec<BodOcs> {
             z: b.position.z,
             popis: b.description.unwrap_or_default(),
             jmeno: b.name.unwrap_or_default(),
+            handle: entity.get(&b.number).copied(),
+            // „_All Points“ (bez jména v záznamu) obsahuje vše – neukazuje se
+            skupiny: skupiny.iter().filter(|(j, c)| !j.is_empty() && !j.starts_with('_') && c.contains(&b.number)).map(|(j, _)| j.clone()).collect(),
         })
         .collect()
 }
@@ -1701,5 +1737,18 @@ mod testy_ocs {
         let sedm = b.iter().find(|b| b.cislo == 7).unwrap();
         assert_eq!((sedm.x, sedm.y, sedm.z, sedm.popis.as_str()), (10.0, 20.0, 301.25, "ŠA"));
         assert_eq!(handly_bodu_ocs(&doc).len(), 2);
+        assert!(b.iter().all(|b| b.handle.is_some()));
+    }
+
+    #[test]
+    fn skupiny_nativnich_bodu() {
+        let mut doc = CadDocument::new();
+        civil::add_cogo_point(&mut doc, Some(1), Vector3::new(0.0, 0.0, 1.0), None, None, None).unwrap();
+        civil::add_cogo_point(&mut doc, Some(2), Vector3::new(1.0, 0.0, 1.0), None, None, None).unwrap();
+        civil::add_point_group(&mut doc, "Hrany", None, &[2]).unwrap();
+        let b = body_ocs(&doc);
+        let dva = b.iter().find(|b| b.cislo == 2).unwrap();
+        assert_eq!(dva.skupiny, ["Hrany"]);
+        assert!(b.iter().find(|b| b.cislo == 1).unwrap().skupiny.is_empty());
     }
 }

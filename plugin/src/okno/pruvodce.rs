@@ -24,6 +24,8 @@ pub(super) struct Pruvodce {
     styl: String,
     interval: (f64, f64),
     auto: bool,
+    /// Nativní povrch OCS (výchozí), jinak povrch Terénu (záloha).
+    nativni: bool,
 }
 
 impl Pruvodce {
@@ -49,6 +51,7 @@ impl Pruvodce {
             styl: "VRSTP".into(),
             interval: (0.5, 2.5),
             auto: true,
+            nativni: true,
         }
     }
 }
@@ -117,10 +120,26 @@ impl Okno {
                         ui.set_min_height(260.0);
                         match p.krok {
                             0 => {
-                                ui.label(tr("Jméno povrchu", "Surface name"));
-                                ui.add(egui::TextEdit::singleline(&mut p.jmeno).desired_width(280.0));
+                                ui.label(tr("Druh povrchu", "Surface type"));
+                                ui.radio_value(&mut p.nativni, true, tr("Nativní povrch OCS (doporučeno)", "Native OCS surface (recommended)"))
+                                    .on_hover_text(tr("Povrch vytvoří Open CAD Studio příkazem CREATESURFACE z vybraných bodů. Zobrazení a úpravy řídí OCS.", "Open CAD Studio creates the surface with CREATESURFACE from the chosen points. OCS controls its display and edits."));
+                                ui.radio_value(&mut p.nativni, false, tr("Povrch Terénu (záloha)", "Terén surface (fallback)"))
+                                    .on_hover_text(tr("Vlastní povrch Terénu se styly, úpravami a automatickým přepočtem.", "Terén's own surface with styles, edits and automatic recalculation."));
                                 ui.add_space(8.0);
-                                ui.checkbox(&mut p.auto, tr("Přepočítat sám, když se změní body, spojnice nebo hranice", "Recalculate automatically when points, breaklines or boundaries change"));
+                                if p.nativni {
+                                    ui.label(
+                                        RichText::new(tr(
+                                            "Jméno („Surface N“), styl a vrstevnice dá nativnímu povrchu Open CAD Studio. Max. délka hrany se nepoužije.",
+                                            "Open CAD Studio gives the native surface its name (\"Surface N\"), style and contours. The maximum edge length is not used.",
+                                        ))
+                                        .color(SEDA),
+                                    );
+                                } else {
+                                    ui.label(tr("Jméno povrchu", "Surface name"));
+                                    ui.add(egui::TextEdit::singleline(&mut p.jmeno).desired_width(280.0));
+                                    ui.add_space(8.0);
+                                    ui.checkbox(&mut p.auto, tr("Přepočítat sám, když se změní body, spojnice nebo hranice", "Recalculate automatically when points, breaklines or boundaries change"));
+                                }
                                 ui.add_space(8.0);
                                 ui.label(
                                     RichText::new(
@@ -277,6 +296,7 @@ impl Okno {
                                 styl: p.styl.clone(),
                                 interval: p.interval,
                                 auto: p.auto,
+                                nativni: p.nativni,
                             }));
                             hotovo = true;
                         }

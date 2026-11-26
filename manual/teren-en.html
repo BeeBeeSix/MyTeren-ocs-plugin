@@ -83,6 +83,10 @@
 <p>The <b>surface style</b> sets what is drawn: triangles, contours (minor / major, colours, labels), outline, slope arrows. Edit styles in the Prospector under Styles; a built-in style can always be restored to its original settings.</p>
 <p>In the drawing a surface is a block on its own layers; Settings › <i>Surface cannot be selected by clicking</i> lets clicks pass through to the points below.</p>
 
+<h3>Native OCS surface</h3>
+<p>Since 1.5.0 a new surface is created as a <b>native Open CAD Studio surface</b> (CREATESURFACE): in the <i>New surface</i> wizard choose <i>Native OCS surface</i> (default) or <i>Terén surface</i> (fallback). Convert an existing Terén surface with <i>Native OCS surface from this</i> on its card or <i>Native OCS surface from Terén surface</i> on the ribbon – the points, breaklines and the first boundary are passed on; holes, the maximum edge length and Terén edits are not transferred (Terén lists them). <i>Native OCS surface from OCS points</i> makes a surface from the native OCS points (Civil tab).</p>
+<p>The Prospector shows native surfaces and points read only (counts, elevations, show in drawing). Open CAD Studio controls the name ("Surface N"), style, contours and properties. Terén reads the native surface for alignment profiles (choose the surface in the profile dialog) and <i>Elevation at point</i> (select the surface in the drawing and run the tool).</p>
+
 <h2>7. 3D viewer</h2>
 <img src="img/3d-en.png" class="vpravo">
 <p>Colours by elevation, slope or a single colour, vertical exaggeration ×1 to ×10, contours, outline, breaklines, points and triangle edges – pick the colour of each element with the swatch next to it. Controls as in SolidWorks: the middle button orbits around the point under the cursor, Ctrl + middle pans, the wheel zooms, F shows the whole surface. Save image writes a PNG to the drawing folder.</p>

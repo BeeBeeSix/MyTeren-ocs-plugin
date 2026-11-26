@@ -16,6 +16,7 @@ mod interaktivni;
 mod nastaveni;
 mod okno;
 mod panel;
+mod povrch_ocs;
 mod povrchy;
 mod prepocet;
 mod sit;
@@ -282,7 +283,8 @@ impl CadModule for TerenModule {
                             default: "TER_SP_VRSTP",
                         },
                         RibbonItem::LabeledTool(tool("TER_PREPOCITAT", tr("Přepočítat povrch", "Recalculate surface"), ikona!("ter_prepocitat"))),
-                        RibbonItem::LabeledTool(tool("TER_POVRCH_OCS", tr("Povrch OCS z bodů OCS", "OCS surface from OCS points"), ikona!("ter_povrch_novy"))),
+                        RibbonItem::LabeledTool(tool("TER_POVRCH_NATIVNI", tr("Nativní povrch OCS z povrchu Terénu", "Native OCS surface from Terén surface"), ikona!("ter_povrch_novy"))),
+                        RibbonItem::LabeledTool(tool("TER_POVRCH_OCS", tr("Nativní povrch OCS z bodů OCS", "Native OCS surface from OCS points"), ikona!("ter_povrch_novy"))),
                         RibbonItem::LabeledTool(tool("TER_NAJIT", tr("Ukázat v Prospektoru", "Show in Prospector"), ikona!("ter_ukazat_v_prospektoru"))),
                         RibbonItem::LabeledDropdown {
                             id: "TER_DD_KLIK",
@@ -465,8 +467,9 @@ const POPISY_NASTROJU: &[(&str, &str, &str)] = &[
     ("TER_SMAZAT_TROJ", "Smazat trojúhelník – vynechá trojúhelník z aktivního povrchu.", "klikejte do trojúhelníků · Enter = konec"),
     ("TER_PRIDAT_BOD", "Přidat bod – přidá do aktivního povrchu bod (výšku zadáte v okně, návrh z povrchu).", "klikejte nebo zadejte x,y,z · Enter = konec"),
     ("TER_ODEBRAT_BOD", "Odebrat bod – vynechá bod z aktivního povrchu (bod ve výkrese zůstane).", "klikejte na vrcholy · Enter = konec"),
-    ("TER_POVRCH_OCS", "Povrch OCS z bodů OCS – vybere všechny nativní body Open CAD Studia (karta Civil) a vytvoří z nich nativní povrch příkazem CREATESURFACE. Body pro povrch Terénu převezmete importem bodů „Z výkresu“.", "bez dalšího zadání"),
-    ("TER_VYSKA", "Výška v bodě – ukáže a popíše výšku aktivního povrchu v místě kliknutí.", "klikejte · Enter = konec"),
+    ("TER_POVRCH_NATIVNI", "Nativní povrch OCS z povrchu Terénu – body, spojnice a první hranice aktivního povrchu Terénu předá příkazu CREATESURFACE; vznikne nativní povrch OCS (povrch Terénu zůstane).", "bez dalšího zadání"),
+    ("TER_POVRCH_OCS", "Nativní povrch OCS z bodů OCS – vybere všechny nativní body Open CAD Studia (karta Civil) a vytvoří z nich nativní povrch příkazem CREATESURFACE.", "bez dalšího zadání"),
+    ("TER_VYSKA", "Výška v bodě – ukáže a popíše výšku v místě kliknutí: vybraného nativního povrchu OCS, jinak aktivního povrchu Terénu.", "klikejte · Enter = konec"),
     ("TER_BOD", "Ruční bod – vytvoří bod zaměření s dalším volným číslem.", "klikněte nebo zadejte x,y, výšku pak zadáte v okně · Enter = konec"),
     ("TER_BOD_POVRCH", "Bod na povrchu – vytvoří bod s výškou z aktivního povrchu.", "klikejte · Enter = konec"),
     ("TER_NOVY_KLIK", "Povrch z naklikaných bodů – z bodů, na které kliknete, vznikne nová skupina a povrch.", "klikejte na body · Enter = vytvořit"),
@@ -1319,15 +1322,39 @@ impl TerenPlugin {
                 let doc = host.document().clone();
                 povrch_ocs(host, &doc);
             }
+            "TER_POVRCH_NATIVNI" => povrch_nativni_z_terenu(host),
             "TER_VYSKA" => {
+                let vyber = host.selection();
                 let mut v = PresHost(host);
+                // vybraný nativní povrch OCS, jinak aktivní povrch Terénu, jinak první nativní
+                let Ok(doc) = v.dokument() else { return true };
+                let nativni = povrch_ocs::z_vyberu(&doc, &vyber).into_iter().next().or_else(|| {
+                    povrchy::aktivni(&doc).is_err().then(|| povrch_ocs::handly(&doc).into_iter().next()).flatten()
+                });
+                if let Some(h) = nativni {
+                    let Some(p) = povrch_ocs::povrchy(&doc).into_iter().find(|p| p.handle == h) else { return true };
+                    let Some(index) = povrch_ocs::index(&doc, h) else {
+                        host.push_error(&trf!("Terén: nativní povrch OCS „{}“ nemá trojúhelníky.", "Terén: native OCS surface \"{}\" has no triangles.", p.jmeno));
+                        return true;
+                    };
+                    let znacka = p.rozsah.map_or(0.5, |r| ((r[2] - r[0]).max(r[3] - r[1]) / 150.0).clamp(0.05, 5.0));
+                    povrchy::zajisti_hladinu(&mut v, &doc, cogo::H_VYSKA, 7);
+                    host.push_info(&trf!("Terén: výška v nativním povrchu OCS „{}“ – klikejte, Enter = konec.", "Terén: elevation on native OCS surface \"{}\" – click, Enter = finish.", p.jmeno));
+                    spust(host, Box::new(interaktivni::VyskaVBode {
+                        povrch: interaktivni::ZdrojVysky::Ocs(index, znacka),
+                        hladina: cogo::H_VYSKA.into(),
+                        vyska_textu: nastaveni::meritko(&doc) * 0.002,
+                        zprava: String::new(),
+                    }));
+                    return true;
+                }
                 let Some((z, doc)) = aktivni(&mut v) else { return true };
                 match Povrch::z_definice(&povrchy::definice(&doc, &z).definice, 0.001) {
                     Ok(povrch) => {
                         povrchy::zajisti_hladinu(&mut v, &doc, cogo::H_VYSKA, 7);
                         host.push_info(&trf!("Terén: výška v povrchu „{}“ – klikejte, Enter = konec.", "Terén: elevation on surface \"{}\" – click, Enter = finish.", z.jmeno));
                         spust(host, Box::new(interaktivni::VyskaVBode {
-                            povrch,
+                            povrch: interaktivni::ZdrojVysky::Teren(povrch),
                             hladina: cogo::H_VYSKA.into(),
                             vyska_textu: nastaveni::meritko(&doc) * 0.002,
                             zprava: String::new(),
@@ -1353,45 +1380,27 @@ fn proved(v: &mut dyn Vykres, a: spravce::Akce) {
     }
 }
 
-/// Spustí interaktivní příkaz Terénu (hlídaný – viz `vykres::PRIKAZY`).
-/// Nativní povrch Open CAD Studia ze všech jeho nativních bodů: výběr bodů,
-/// CREATESURFACE, potvrzení výběru a Enter u zlomových hran a hranice.
+/// Nativní povrch OCS ze všech nativních bodů OCS (CREATESURFACE).
 fn povrch_ocs(host: &mut dyn HostApi, doc: &ocs_plugin_api::host::Document) {
-    use ocs_plugin_api::host::CommandRequest as R;
-    let body = cogo::handly_bodu_ocs(doc);
-    if body.len() < 3 {
-        host.push_error(&trf!("Terén: ve výkrese jsou {} nativní body Open CAD Studia – na povrch jsou potřeba aspoň 3.", "Terén: the drawing has {} native Open CAD Studio points – a surface needs at least 3.", body.len()));
-        return;
-    }
-    if let Err(e) = host.set_selection(&body) {
-        host.push_error(&trf!("Terén: body nejde vybrat ({}).", "Terén: the points cannot be selected ({}).", e));
-        return;
-    }
-    let mut krok = host.run_command(R::Start { name: "CREATESURFACE".into() });
-    if krok.as_ref().is_ok_and(|k| k.accepts.iter().any(|a| a == "selection")) {
-        krok = host.run_command(R::Selection);
-    }
-    // zlomové hrany a hranice: žádné
-    for _ in 0..3 {
-        match &krok {
-            Ok(k) if k.status == "waiting_input" && k.blocked_by.as_deref() == Some("command") => krok = host.run_command(R::Enter),
-            _ => break,
-        }
-    }
-    match krok {
-        Ok(k) if k.status == "completed" && k.error.is_none() => {
-            host.push_info(&trf!("Terén: nativní povrch Open CAD Studia vytvořen z {} bodů.", "Terén: native Open CAD Studio surface created from {} points.", body.len()))
-        }
-        Ok(k) => {
-            if k.status != "completed" {
-                let _ = host.run_command(R::Cancel);
-            }
-            host.push_error(&trf!("Terén: CREATESURFACE neskončil ({}).", "Terén: CREATESURFACE did not finish ({}).", k.error.unwrap_or(k.prompt)));
-        }
-        Err(e) => host.push_error(&trf!("Terén: CREATESURFACE nejde spustit ({}).", "Terén: CREATESURFACE cannot be started ({}).", e)),
+    let z = povrch_ocs::zadani_z_bodu_ocs(doc);
+    let mut v = PresHost(host);
+    if let Err(e) = povrch_ocs::vytvor_a_vypis(&mut v, &z, &[]) {
+        v.chyba(&trf!("Terén: {}", "Terén: {}", e));
     }
 }
 
+/// Nativní povrch OCS z bodů, spojnic a hranice aktivního povrchu Terénu.
+fn povrch_nativni_z_terenu(host: &mut dyn HostApi) {
+    let mut v = PresHost(host);
+    let Some((z, doc)) = aktivni(&mut v) else { return };
+    let (zadani, chybi) = povrch_ocs::zadani_z_povrchu(&doc, &z);
+    if let Err(e) = povrch_ocs::vytvor_a_vypis(&mut v, &zadani, &chybi) {
+        v.chyba(&trf!("Terén: {}", "Terén: {}", e));
+    }
+    spravce::posli(spravce::Akce::Obnovit);
+}
+
+/// Spustí interaktivní příkaz Terénu (hlídaný – viz `vykres::PRIKAZY`).
 fn spust(host: &mut dyn HostApi, c: Box<dyn ocs_plugin_api::host::InteractiveCommand>) {
     host.start_interactive(vykres::hlidany(c));
 }

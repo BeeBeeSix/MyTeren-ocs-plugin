@@ -21,10 +21,27 @@ pub struct PovrchTerenu {
     pub insert: Handle,
     pub vlozeni: [f64; 3],
     pub otoceni: f64,
+    /// Nativní povrch OCS (`AECC_TIN_SURFACE`): jeho otisk pro hlídání změn.
+    pub ocs: Option<u64>,
 }
 
-/// Povrchy Terénu ve výkrese.
+/// Povrchy ve výkrese: povrchy Terénu a za nimi nativní povrchy OCS.
 pub fn povrchy(doc: &CadDocument) -> Vec<PovrchTerenu> {
+    let mut out = povrchy_terenu(doc);
+    out.extend(crate::povrch_ocs::povrchy(doc).into_iter().filter(|p| p.trojuhelniku > 0).map(|p| PovrchTerenu {
+        id: p.id(),
+        jmeno: teren::trf!("{} (nativní povrch OCS)", "{} (native OCS surface)", p.jmeno),
+        blok: String::new(),
+        insert: p.handle,
+        vlozeni: [0.0; 3],
+        otoceni: 0.0,
+        ocs: Some(p.otisk),
+    }));
+    out
+}
+
+/// Jen povrchy Terénu (bloky).
+pub fn povrchy_terenu(doc: &CadDocument) -> Vec<PovrchTerenu> {
     doc.model_space_entities()
         .filter_map(|e| {
             let EntityType::Insert(i) = e else { return None };
@@ -40,6 +57,7 @@ pub fn povrchy(doc: &CadDocument) -> Vec<PovrchTerenu> {
                 insert: i.common.handle,
                 vlozeni: [i.insert_point.x, i.insert_point.y, i.insert_point.z],
                 otoceni: i.rotation,
+                ocs: None,
             })
         })
         .collect()
@@ -47,6 +65,9 @@ pub fn povrchy(doc: &CadDocument) -> Vec<PovrchTerenu> {
 
 /// Trojúhelníky povrchu ve světových souřadnicích (ze sítí nebo 3D ploch v bloku).
 pub fn trojuhelniky(doc: &CadDocument, p: &PovrchTerenu) -> Vec<Troj> {
+    if p.ocs.is_some() {
+        return crate::povrch_ocs::trojuhelniky(doc, p.insert);
+    }
     let zaklad = doc
         .block_records
         .iter()
@@ -84,6 +105,18 @@ mod testy {
     use trasy::profil::{profil_terenu, rozsah_vysek, Povrch};
 
     /// Profil červené polylinie nad povrchem z testovacího výkresu.
+    /// Nativní povrch OCS je mezi povrchy pro profil a dá trojúhelníky.
+    #[test]
+    fn nativni_povrch_pro_profil() {
+        let (doc, h) = crate::povrch_ocs::testy::vykres_s_povrchem();
+        let p = povrchy(&doc);
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].insert, h);
+        assert!(p[0].jmeno.contains("Stávající terén"));
+        let idx = Povrch::new(trojuhelniky(&doc, &p[0]));
+        assert!((idx.vyska(10.0, 10.0).unwrap() - 101.5).abs() < 1e-9);
+    }
+
     #[test]
     fn profil_z_testovaciho_vykresu() {
         let cesta = concat!(env!("CARGO_MANIFEST_DIR"), "/../ukazka/trasy-zkouska.dwg");
