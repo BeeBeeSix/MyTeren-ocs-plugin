@@ -79,6 +79,15 @@ DWG, and every action is a single Undo step. Interface in English or Czech.
   drawing and run the tool).
 - **Fix:** the Prospector no longer freezes after a drawing is closed and
   reopened – it asks you to run any Terén command, which reconnects it.
+- **Fix:** the Prospector no longer closes when importing points whose
+  numbers already exist far away in the drawing (also in 1.4.2).
+
+## What's new in 1.4.2
+
+- **Fix: the Prospector closed when importing points.** In the import
+  preview, a point whose number already existed far away in the drawing
+  made the plugin run out of memory. The map now draws only the visible
+  part of the line to the duplicate.
 
 ## What's new in 1.4.1
 
@@ -288,7 +297,7 @@ Manager offers the right one.
 | Open CAD Studio | Terén |
 |---|---|
 | 2026.48 | 1.5.0 |
-| 2026.47 | 1.4.0 – 1.4.1 |
+| 2026.47 | 1.4.0 – 1.4.2 |
 | 2026.46 | 1.1.0 – 1.3.1 |
 | 2026.45 | 1.0.2 – 1.0.9 |
 | 2026.44 | 1.0.0 – 1.0.1 |

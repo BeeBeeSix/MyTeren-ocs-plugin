@@ -93,7 +93,7 @@ kontroluje, že obě strany používají stejný formát dat výkresu):
 | Open CAD Studio | Terén |
 |---|---|
 | 2026.48 | 1.5.0 |
-| 2026.47 | 1.4.0 – 1.4.1 |
+| 2026.47 | 1.4.0 – 1.4.2 |
 | 2026.46 | 1.1.0 – 1.3.1 |
 | 2026.45 | 1.0.2 – 1.0.9 |
 | 2026.44 | 1.0.0 – 1.0.1 |
@@ -153,6 +153,14 @@ texty jsou v kódu druhým argumentem `tr("…", "…")`.
   a spusťte nástroj).
 - **Oprava:** po zavření a znovuotevření výkresu Prospektor nezamrzne –
   napíše, ať spustíte libovolný příkaz Terénu, a tím se znovu připojí.
+- **Oprava:** Prospektor se nezavře při importu bodů, jejichž čísla už ve
+  výkrese jsou daleko jinde (opraveno i v 1.4.2).
+
+## Verze 1.4.2
+
+- **Oprava: Prospektor se při importu bodů zavřel.** V náhledu importu
+  bod, jehož číslo už ve výkrese bylo daleko jinde, vyčerpal pluginu paměť.
+  Mapka teď kreslí jen viditelnou část spojnice k duplicitě.
 
 ## Verze 1.4.1
 
