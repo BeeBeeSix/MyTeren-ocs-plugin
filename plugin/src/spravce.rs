@@ -507,6 +507,7 @@ impl PluginRequestSender for SdilenyKanal {
 
 /// Zaregistruje kanál výkresu (volá se při každém příkazu pluginu).
 pub fn registruj_kanal(tab: u64, s: Box<dyn PluginRequestSender>) {
+    crate::vykres::ladeni(&format!("kanál: registrace karty {tab}, aktivní byla {:?}", *zamek(&sdilene().aktivni_tab))); // i18n:ne
     let novy = !zamek(&sdilene().kanaly).contains_key(&tab);
     karty::registruj(&mut zamek(&sdilene().kanaly), &mut zamek(&sdilene().aktivni_tab), tab, Arc::from(s));
     spust_vlakno();
@@ -525,6 +526,7 @@ fn kanal(tab: u64) -> Option<PresKanal> {
 
 /// Karta výkresu se zavřela (`DocumentTabClosed`): její kanál už nikdo neobslouží.
 pub fn karta_zavrena(tab: u64) {
+    crate::vykres::ladeni(&format!("kanál: zavřena karta {tab}, aktivní {:?}", *zamek(&sdilene().aktivni_tab))); // i18n:ne
     karty::zavrena(&mut zamek(&sdilene().kanaly), &mut zamek(&sdilene().aktivni_tab), tab);
     if let Some(tx) = zamek(&sdilene().tx).as_ref() {
         let _ = tx.send(Udalost::Odpojeno);
@@ -667,6 +669,10 @@ pub fn zmena_vykresu(tab: u64) {
 
 /// Výkres byl otevřen – označení „jen pro zobrazení“ se v souboru neukládá.
 pub fn dokument_otevren(tab: u64) {
+    crate::vykres::ladeni(&format!(
+        "kanál: otevřen výkres v kartě {tab}, kanály {:?}", // i18n:ne
+        zamek(&sdilene().kanaly).keys().collect::<Vec<_>>()
+    ));
     if !zamek(&sdilene().kanaly).contains_key(&tab) {
         karty::otevrena(&mut zamek(&sdilene().kanaly), &mut zamek(&sdilene().aktivni_tab), tab);
         if let Some(tx) = zamek(&sdilene().tx).as_ref() {
@@ -776,6 +782,16 @@ fn bez_kanalu() -> &'static str {
         "Výkres byl zavřen nebo znovu otevřen – spusťte ve výkrese libovolný příkaz Terénu (např. Prospektor), Prospektor se tím připojí.",
         "The drawing was closed or reopened – run any Terén command in the drawing (e.g. Prospector) to reconnect the Prospector.",
     )
+}
+
+/// Hlášení, když ještě není aktivní karta výkresu.
+fn bez_prikazu() -> &'static str {
+    tr("Spusťte nejdřív libovolný příkaz Terén ve výkrese.", "First run any Terén command in the drawing.")
+}
+
+/// Začátek hlášení, když snímek výkresu nejde načíst.
+fn nedostupny() -> &'static str {
+    tr("Výkres není dostupný:", "The drawing is not available:")
 }
 
 type Vysledek = Result<Option<String>, String>;
@@ -1196,7 +1212,7 @@ impl Pracovnik {
             Err(e) => {
                 uprav_stav(|s| {
                     s.pripojeno = false;
-                    s.zprava = trf!("Výkres není dostupný: {}", "The drawing is not available: {}", e);
+                    s.zprava = format!("{} {e}", nedostupny());
                 });
                 return;
             }
@@ -1255,16 +1271,22 @@ impl Pracovnik {
                 .as_deref()
                 .and_then(|c| std::path::Path::new(c).parent().map(|p| p.display().to_string()))
                 .unwrap_or_default();
+            // hlášení o chybějícím kanálu už po připojení neplatí
+            if s.zprava == bez_kanalu() || s.zprava == bez_prikazu() || s.zprava.starts_with(nedostupny()) {
+                s.zprava.clear();
+            }
             s.pripojeno = true;
         });
     }
 
     fn akce(&mut self, a: Akce) {
+        crate::vykres::ladeni(&format!("akce: {}, aktivní karta {:?}", nazev_kroku(&a), Self::aktivni_tab())); // i18n:ne
         let Some(tab) = Self::aktivni_tab() else {
-            uprav_stav(|s| s.zprava = tr("Spusťte nejdřív libovolný příkaz Terén ve výkrese.", "First run any Terén command in the drawing.").into());
+            uprav_stav(|s| s.zprava = bez_prikazu().into());
             return;
         };
         let Some(mut k) = kanal(tab) else {
+            crate::vykres::ladeni(&format!("kanál: akce bez kanálu, aktivní karta {tab}, kanály {:?}", zamek(&sdilene().kanaly).keys().collect::<Vec<_>>())); // i18n:ne
             uprav_stav(|s| {
                 s.pracuji = false;
                 s.zprava = bez_kanalu().into();

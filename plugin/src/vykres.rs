@@ -377,6 +377,9 @@ impl PresKanal {
         let _ = self.pozadavek(PluginRequest::UpdatePanel { panel_id: crate::panel::ID.into(), values: hodnoty });
     }
     fn pozadavek(&self, r: PluginRequest) -> Result<PluginResponse, String> {
+        if std::env::var_os("TEREN_LADENI").is_some() {
+            ladeni(&format!("→ {} (příkazy {})", nazev_pozadavku(&r), PRIKAZY.load(std::sync::atomic::Ordering::SeqCst))); // i18n:ne
+        }
         if !matches!(r, PluginRequest::ShowDialog(_)) {
             pockej_na_konec_prikazu();
         }
