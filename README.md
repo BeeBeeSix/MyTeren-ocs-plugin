@@ -1,8 +1,3 @@
-> [!WARNING]
-> **Development paused.** Open CAD Studio now includes a built-in **Civil** tab with its own tools for points, surfaces, alignments and profiles. I'll release one more update of Terén for Open CAD Studio 2026.47, so it keeps working for current users. After that, development is paused while I watch how the built-in Civil tools develop over the next few weeks. Then I'll decide whether Terén continues.
->
-> Until then, Terén is still fully usable, especially for point import, the 3D terrain viewer and profiles. Bug reports are welcome in [Issues](https://github.com/pabloxbezx/teren-ocs-plugin/issues).
-
 # Terén
 
 **Survey points, terrain surfaces and contours for [Open CAD Studio](https://github.com/HakanSeven12/OpenCADStudio) – free and open source.**
@@ -12,6 +7,33 @@
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue)](https://www.gnu.org/licenses/gpl-3.0.html)
 
 *Česky: [README.cs.md](README.cs.md)*
+
+> [!TIP]
+> ### 🆕 What's new in 1.5.0 · 3 December 2026
+>
+> - **Open CAD Studio 2026.48.** Built for the current release; older Terén
+>   releases do not load in it, and 1.5.0 does not run in 2026.47.
+> - **Native OCS surface.** New surfaces are now created as native Open CAD
+>   Studio surfaces (CREATESURFACE) – the default in the *New surface* wizard;
+>   the Terén surface stays as a fallback. The Terén surface card and the
+>   ribbon offer *Native OCS surface from Terén surface* (points, breaklines
+>   and the first boundary), the ribbon also *Native OCS surface from OCS
+>   points*. OCS controls the native surface's name, style and contours;
+>   holes, the maximum edge length and Terén edits are not transferred (Terén
+>   lists them).
+> - **The Prospector shows native OCS objects** (read only): surfaces under
+>   *Surfaces* (points, triangles, elevation range, show in drawing) and
+>   *Native OCS points* (number, Y, X, Z, description, point groups; click =
+>   show).
+> - **Profiles from a native surface**: the *New longitudinal profile* dialog
+>   lists native surfaces too (the surface selected in the drawing is
+>   preselected); the view is redrawn when the native surface changes.
+> - **Elevation at point** works on a native surface as well (select it in the
+>   drawing and run the tool).
+> - **Fix:** the Prospector no longer freezes after a drawing is closed and
+>   reopened – it asks you to run any Terén command, which reconnects it.
+> - **Fix:** the Prospector no longer closes when importing points whose
+>   numbers already exist far away in the drawing (also in 1.4.2).
 
 > [!IMPORTANT]
 > ### 🌐 How to switch the language (new in 1.4.1)
@@ -55,32 +77,6 @@ DWG, and every action is a single Undo step. Interface in English or Czech.
 <td><img src="docs/img/viewer-3d.png" width="400" height="270" alt="3D viewer – surface coloured by elevation"></td>
 </tr>
 </table>
-
-## What's new in 1.5.0
-
-- **Open CAD Studio 2026.48.** Built for the current release; older Terén
-  releases do not load in it, and 1.5.0 does not run in 2026.47.
-- **Native OCS surface.** New surfaces are now created as native Open CAD
-  Studio surfaces (CREATESURFACE) – the default in the *New surface* wizard;
-  the Terén surface stays as a fallback. The Terén surface card and the
-  ribbon offer *Native OCS surface from Terén surface* (points, breaklines
-  and the first boundary), the ribbon also *Native OCS surface from OCS
-  points*. OCS controls the native surface's name, style and contours;
-  holes, the maximum edge length and Terén edits are not transferred (Terén
-  lists them).
-- **The Prospector shows native OCS objects** (read only): surfaces under
-  *Surfaces* (points, triangles, elevation range, show in drawing) and
-  *Native OCS points* (number, Y, X, Z, description, point groups; click =
-  show).
-- **Profiles from a native surface**: the *New longitudinal profile* dialog
-  lists native surfaces too (the surface selected in the drawing is
-  preselected); the view is redrawn when the native surface changes.
-- **Elevation at point** works on a native surface as well (select it in the
-  drawing and run the tool).
-- **Fix:** the Prospector no longer freezes after a drawing is closed and
-  reopened – it asks you to run any Terén command, which reconnects it.
-- **Fix:** the Prospector no longer closes when importing points whose
-  numbers already exist far away in the drawing (also in 1.4.2).
 
 ## What's new in 1.4.2
 

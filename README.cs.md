@@ -6,6 +6,31 @@ ve výkrese, upravitelné a vždy jedním krokem Zpět.
 
 *English: [README.md](README.md)*
 
+> [!TIP]
+> ### 🆕 Novinky ve verzi 1.5.0 · 3. 12. 2026
+>
+> - **Pro Open CAD Studio 2026.48.** Starší Terén se v něm nenačte; Terén
+>   1.5.0 zase nepoběží v Open CAD Studiu 2026.47.
+> - **Nativní povrch OCS.** Nový povrch se nově vytváří jako nativní povrch
+>   Open CAD Studia (příkaz CREATESURFACE) – v průvodci *Nový povrch* je to
+>   výchozí volba, povrch Terénu zůstává jako záloha. Na kartě povrchu Terénu
+>   a na pásu karet je *Nativní povrch OCS z povrchu Terénu* (body, spojnice
+>   a první hranice), na pásu i *Nativní povrch OCS z bodů OCS*. Jméno, styl
+>   a vrstevnice nativního povrchu řídí OCS; díry, max. délka hrany a úpravy
+>   Terénu se nepřenesou (Terén je vypíše).
+> - **Prospektor ukazuje nativní objekty OCS** (jen čtení): povrchy pod
+>   *Povrchy* (body, trojúhelníky, rozsah výšek, ukázat ve výkrese) a
+>   *Nativní body OCS* (číslo, Y, X, Z, popis, skupiny bodů; klik = ukázat).
+> - **Podélný profil z nativního povrchu**: v dialogu *Nový podélný profil*
+>   jsou i nativní povrchy (předvolí se povrch vybraný ve výkrese); pohled se
+>   překreslí i po změně nativního povrchu.
+> - **Výška v bodě** pracuje i nad nativním povrchem (vyberte ho ve výkrese
+>   a spusťte nástroj).
+> - **Oprava:** po zavření a znovuotevření výkresu Prospektor nezamrzne –
+>   napíše, ať spustíte libovolný příkaz Terénu, a tím se znovu připojí.
+> - **Oprava:** Prospektor se nezavře při importu bodů, jejichž čísla už ve
+>   výkrese jsou daleko jinde (opraveno i v 1.4.2).
+
 > [!IMPORTANT]
 > ### 🌐 Jak přepnout jazyk (novinka 1.4.1)
 > 1. Otevřete **Prospektor** (karta Terén › **Prospektor**).
@@ -131,30 +156,6 @@ texty jsou v kódu druhým argumentem `tr("…", "…")`.
   nejvíc pomůže krátký popis a malý vymyšlený soubor zaměření.
 
 # Co je nového
-
-## Verze 1.5.0
-
-- **Pro Open CAD Studio 2026.48.** Starší Terén se v něm nenačte; Terén
-  1.5.0 zase nepoběží v Open CAD Studiu 2026.47.
-- **Nativní povrch OCS.** Nový povrch se nově vytváří jako nativní povrch
-  Open CAD Studia (příkaz CREATESURFACE) – v průvodci *Nový povrch* je to
-  výchozí volba, povrch Terénu zůstává jako záloha. Na kartě povrchu Terénu
-  a na pásu karet je *Nativní povrch OCS z povrchu Terénu* (body, spojnice
-  a první hranice), na pásu i *Nativní povrch OCS z bodů OCS*. Jméno, styl
-  a vrstevnice nativního povrchu řídí OCS; díry, max. délka hrany a úpravy
-  Terénu se nepřenesou (Terén je vypíše).
-- **Prospektor ukazuje nativní objekty OCS** (jen čtení): povrchy pod
-  *Povrchy* (body, trojúhelníky, rozsah výšek, ukázat ve výkrese) a
-  *Nativní body OCS* (číslo, Y, X, Z, popis, skupiny bodů; klik = ukázat).
-- **Podélný profil z nativního povrchu**: v dialogu *Nový podélný profil*
-  jsou i nativní povrchy (předvolí se povrch vybraný ve výkrese); pohled se
-  překreslí i po změně nativního povrchu.
-- **Výška v bodě** pracuje i nad nativním povrchem (vyberte ho ve výkrese
-  a spusťte nástroj).
-- **Oprava:** po zavření a znovuotevření výkresu Prospektor nezamrzne –
-  napíše, ať spustíte libovolný příkaz Terénu, a tím se znovu připojí.
-- **Oprava:** Prospektor se nezavře při importu bodů, jejichž čísla už ve
-  výkrese jsou daleko jinde (opraveno i v 1.4.2).
 
 ## Verze 1.4.2
 
