@@ -92,7 +92,8 @@ kontroluje, že obě strany používají stejný formát dat výkresu):
 
 | Open CAD Studio | Terén |
 |---|---|
-| 2026.47 | 1.4.0 – 1.5.0 |
+| 2026.48 | 1.5.0 |
+| 2026.47 | 1.4.0 – 1.4.1 |
 | 2026.46 | 1.1.0 – 1.3.1 |
 | 2026.45 | 1.0.2 – 1.0.9 |
 | 2026.44 | 1.0.0 – 1.0.1 |
@@ -133,6 +134,8 @@ texty jsou v kódu druhým argumentem `tr("…", "…")`.
 
 ## Verze 1.5.0
 
+- **Pro Open CAD Studio 2026.48.** Starší Terén se v něm nenačte; Terén
+  1.5.0 zase nepoběží v Open CAD Studiu 2026.47.
 - **Nativní povrch OCS.** Nový povrch se nově vytváří jako nativní povrch
   Open CAD Studia (příkaz CREATESURFACE) – v průvodci *Nový povrch* je to
   výchozí volba, povrch Terénu zůstává jako záloha. Na kartě povrchu Terénu
