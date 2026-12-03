@@ -1639,7 +1639,9 @@ fn mapka(ui: &mut egui::Ui, n: &NahledImportu) {
         p.circle_filled(c, 1.8, barva);
     }
     if let Some((_, e)) = n.dup.ve_vykresu.first().map(|&(i, e)| (i, e)) {
-        for &(i, e2) in n.dup.ve_vykresu.iter() {
+        // velký soubor načtený podruhé = desetitisíce spojnic → jen vzorek
+        let krok = (n.dup.ve_vykresu.len() / 2000).max(1);
+        for &(i, e2) in n.dup.ve_vykresu.iter().step_by(krok) {
             if let (Some(a), Some(b)) = (n.vysledek.body.get(i), n.existujici.get(e2)) {
                 // bod ve výkrese může ležet daleko mimo mapku (jiná soustava):
                 // čárkovaná čára by měla miliardy čárek → jen úsek v mapce
